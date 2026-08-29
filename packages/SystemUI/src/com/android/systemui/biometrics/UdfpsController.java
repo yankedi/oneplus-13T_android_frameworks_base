@@ -125,7 +125,10 @@ import kotlin.Unit;
 
 import kotlinx.coroutines.CoroutineScope;
 
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
@@ -148,6 +151,7 @@ import javax.inject.Inject;
 @SysUISingleton
 public class UdfpsController implements DozeReceiver, Dumpable {
     private static final String TAG = "UdfpsController";
+    private static final String FPPRESS_PATH = "/sys/kernel/oplus_display/notify_fppress";
     private static final long AOD_SEND_FINGER_UP_DELAY_MILLIS = 1000;
 
     private static final long MIN_UNCHANGED_INTERACTION_LOG_INTERVAL = 50;
@@ -898,6 +902,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             Log.v(TAG, "hideUdfpsOverlay | the overlay is already hidden");
         }
 
+        releaseFppress();
         mOverlay = null;
         mOrientationListener.disable();
     }
@@ -1168,9 +1173,24 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                 }
             }
         }
+        releaseFppress();
         mOnFingerDown = false;
         unconfigureDisplay(view);
         cancelAodSendFingerUpAction();
+    }
+
+    /**
+     * Releases the OPlus local HBM state on every framework cleanup path. Touch input in the
+     * kernel is the only source allowed to assert the pressed state, so this method must never
+     * write 1 or otherwise start the display path before the HAL receives the real touch event.
+     */
+    private void releaseFppress() {
+        try (FileOutputStream output = new FileOutputStream(FPPRESS_PATH)) {
+            output.write("0".getBytes(StandardCharsets.US_ASCII));
+            Log.d(TAG, "notify_fppress cleanup=0");
+        } catch (IOException e) {
+            Log.w(TAG, "Failed to release notify_fppress", e);
+        }
     }
 
     /**
